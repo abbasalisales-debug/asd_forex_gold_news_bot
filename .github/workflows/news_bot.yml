@@ -1,12 +1,7 @@
 name: ASD FOREX GOLD News Bot
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   run-bot:
@@ -15,25 +10,5 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: |
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          elif [ -f src/src/src/requirements.txt ]; then
-            pip install -r src/src/src/requirements.txt
-          else
-            pip install requests pillow python-dateutil
-          fi
-
-      - name: Run news bot
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.CHAT_ID }}
-          NEWS_API_URL: ${{ secrets.NEWS_API_URL }}
-          PYTHONPATH: src/src/src
-        run: python src/src/src/main.py
+      - name: Find main.py
+        run: find . -maxdepth 5 -name "main.py" -o -name "requirements.txt"
