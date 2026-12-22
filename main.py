@@ -148,6 +148,9 @@ def main() -> None:
         else:
             send_message(format_news(item))
 
+    if not filtered:
+        send_message("ℹ️ No matching USD high-impact news right now. @asdforexgold")
+
 
 if __name__ == "__main__":
     main()
