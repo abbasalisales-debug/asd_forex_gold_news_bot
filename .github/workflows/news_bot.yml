@@ -33,5 +33,12 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           NEWS_API_URL: ${{ secrets.NEWS_API_URL }}
-          PYTHONPATH: src/src/src
-        run: python src/src/src/main.py
+        run: |
+          MAIN_PATH=$(find . -maxdepth 5 -iname "main.py" | head -n 1)
+          echo "MAIN_PATH=$MAIN_PATH"
+          if [ -z "$MAIN_PATH" ]; then
+            find . -maxdepth 4
+            exit 1
+          fi
+          export PYTHONPATH="$(dirname "$MAIN_PATH"):$PYTHONPATH"
+          python "$MAIN_PATH"
