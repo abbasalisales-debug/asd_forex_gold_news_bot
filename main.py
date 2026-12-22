@@ -4,19 +4,49 @@ import requests
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
 NEWS_API_URL = os.environ.get("NEWS_API_URL", "").strip()
+ONLY_HIGH_IMPACT = os.environ.get("ONLY_HIGH_IMPACT", "true").strip().lower() in ("1", "true", "yes")
 TELEGRAM_URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
 
 FLAGS = {
     "USD": "🇺🇸",
     "USA": "🇺🇸",
-    "EUR": "🇪🇺",
-    "GBP": "🇬🇧",
-    "JPY": "🇯🇵",
-    "CAD": "🇨🇦",
-    "AUD": "🇦🇺",
-    "CHF": "🇨🇭",
-    "CNY": "🇨🇳",
 }
+
+USD_ALIASES = {"USD", "USA", "US", "UNITED STATES", "AMERICA"}
+HIGH_IMPACTS = {"HIGH", "RED", "3", "STRONG", "MAJOR"}
+
+ALLOWED_KEYWORDS = (
+    "cpi",
+    "consumer price",
+    "nfp",
+    "non-farm",
+    "nonfarm",
+    "payroll",
+    "ppi",
+    "producer price",
+    "fomc",
+    "fed",
+    "federal reserve",
+    "powell",
+    "interest rate",
+    "rate decision",
+    "unemployment",
+    "jobless",
+    "initial claims",
+    "continuing claims",
+    "employment",
+    "jolts",
+    "adp",
+    "housing",
+    "home sales",
+    "building permits",
+    "housing starts",
+    "oil",
+    "crude",
+    "eia",
+    "inventories",
+    "petroleum",
+)
 
 
 def send_message(text: str) -> None:
@@ -39,7 +69,27 @@ def detect_flag(item: dict) -> str:
     if item.get("flag"):
         return str(item["flag"])
     code = str(item.get("currency") or item.get("country") or "USD").upper().strip()
-    return FLAGS.get(code, "🏳️")
+    return FLAGS.get(code, "🇺🇸")
+
+
+def is_usd_news(item: dict) -> bool:
+    raw = f"{item.get('currency', '')} {item.get('country', '')}".upper()
+    tokens = {t.strip() for t in raw.replace("-", " ").replace("/", " ").split() if t.strip()}
+    return bool(tokens & USD_ALIASES)
+
+
+def is_high_impact(item: dict) -> bool:
+    if not ONLY_HIGH_IMPACT:
+        return True
+    impact = str(item.get("impact") or item.get("importance") or item.get("severity") or "").upper().strip()
+    if not impact:
+        return True
+    return impact in HIGH_IMPACTS or "HIGH" in impact or "RED" in impact
+
+
+def matches_topics(item: dict) -> bool:
+    title = str(item.get("title") or item.get("event") or item.get("name") or "").lower()
+    return any(kw in title for kw in ALLOWED_KEYWORDS)
 
 
 def format_news(item: dict) -> str:
@@ -84,9 +134,15 @@ def main() -> None:
         send_message(format_alert())
         return
 
-    for item in items:
-        if not isinstance(item, dict):
-            continue
+    filtered = [
+        item for item in items
+        if isinstance(item, dict)
+        and is_usd_news(item)
+        and is_high_impact(item)
+        and matches_topics(item)
+    ]
+
+    for item in filtered:
         if item.get("stage") == "pre_alert":
             send_message(format_alert(item.get("currency", "USD"), item.get("minutes", 5)))
         else:
