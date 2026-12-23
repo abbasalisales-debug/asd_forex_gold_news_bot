@@ -8,62 +8,25 @@ BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ.get("CHAT_ID", "").strip()
 AR_CHAT_ID = os.environ.get("AR_CHAT_ID", "").strip()
 NEWS_API_URL = os.environ.get("NEWS_API_URL", "").strip()
-ONLY_HIGH_IMPACT = os.environ.get("ONLY_HIGH_IMPACT", "true").strip().lower() in ("1", "true", "yes")
-REQUIRE_FORECAST = os.environ.get("REQUIRE_FORECAST", "true").strip().lower() in ("1", "true", "yes")
+
 ALERT_MINUTES = int(os.environ.get("ALERT_MINUTES", "5"))
-ALERT_WINDOW = int(os.environ.get("ALERT_WINDOW", "2"))
+ALERT_WINDOW = int(os.environ.get("ALERT_WINDOW", "3"))
 STATE_FILE = os.environ.get("STATE_FILE", "sent_state.json")
 CACHE_FILE = os.environ.get("CACHE_FILE", "news_cache.json")
-CACHE_TTL_MINUTES = int(os.environ.get("CACHE_TTL_MINUTES", "15"))
+CACHE_TTL_MINUTES = int(os.environ.get("CACHE_TTL_MINUTES", "10"))
 TELEGRAM_URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
 
-FLAGS = {
-    "USD": "🇺🇸",
-    "USA": "🇺🇸",
-}
-
 USD_ALIASES = {"USD", "USA", "US", "UNITED STATES", "AMERICA"}
-HIGH_IMPACTS = {"HIGH", "RED", "3", "STRONG", "MAJOR", "MEDIUM", "ORANGE", "2"}
 
 ALLOWED_KEYWORDS = (
-    "cpi",
-    "consumer price",
-    "nfp",
-    "non-farm",
-    "nonfarm",
-    "payroll",
-    "ppi",
-    "producer price",
-    "fomc",
-    "fed",
-    "federal reserve",
-    "powell",
-    "interest rate",
-    "rate decision",
-    "unemployment",
-    "jobless",
-    "initial claims",
-    "continuing claims",
-    "employment",
-    "jolts",
-    "adp",
-    "gdp",
-    "gross domestic product",
-    "retail sales",
-    "pmi",
-    "ism",
-    "durable goods",
-    "consumer confidence",
-    "pce",
-    "housing",
-    "home sales",
-    "building permits",
-    "housing starts",
-    "oil",
-    "crude",
-    "eia",
-    "inventories",
-    "petroleum",
+    "cpi", "consumer price", "nfp", "non-farm", "nonfarm", "payroll",
+    "ppi", "producer price", "fomc", "fed", "federal reserve", "powell",
+    "interest rate", "rate decision", "unemployment", "jobless",
+    "initial claims", "continuing claims", "employment", "jolts", "adp",
+    "gdp", "gross domestic product", "retail sales", "pmi", "ism",
+    "durable goods", "consumer confidence", "pce", "housing",
+    "home sales", "building permits", "housing starts",
+    "oil", "crude", "eia", "inventories", "petroleum",
 )
 
 OIL_KEYWORDS = ("oil", "crude", "eia", "inventories", "petroleum")
@@ -133,7 +96,7 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    state["sent"] = state["sent"][-1000:]
+    state["sent"] = state["sent"][-1500:]
     save_json(STATE_FILE, state)
 
 
@@ -197,40 +160,41 @@ def has_actual_release(item: dict) -> bool:
     return parse_number(item.get("actual")) is not None
 
 
-def evaluate_item(item: dict) -> tuple[str, str] | None:
+def evaluate_item(item: dict) -> tuple[str, str]:
     title = str(item.get("title") or item.get("event") or item.get("name") or "").lower()
     actual = parse_number(item.get("actual"))
     forecast = parse_number(item.get("forecast"))
     previous = parse_number(item.get("previous"))
-
-    if actual is None:
-        return None
-
-    if REQUIRE_FORECAST and forecast is None:
-        return None
-
-    benchmark = forecast if forecast is not None else previous
-    if benchmark is None:
-        return None
-
-    diff = actual - benchmark
     is_oil = any(k in title for k in OIL_KEYWORDS)
 
+    benchmark = forecast if forecast is not None else previous
+    if actual is None or benchmark is None:
+        return (
+            ("Released for US Oil .. 🇺🇸🛢", "صدر خبر النفط الأمريكي .. 🇺🇸🛢")
+            if is_oil
+            else ("Released for USD / Gold", "صدر الخبر للدولار والذهب")
+        )
+
+    diff = actual - benchmark
     if is_oil:
         if abs(diff) < 1e-9:
             return ("As expected for US Oil prices .. 🇺🇸🛢", "كما هو متوقع لأسعار النفط الأمريكي .. 🇺🇸🛢")
-        if diff < 0:
-            return ("Positive for US Oil prices .. 🇺🇸🛢", "إيجابي لأسعار النفط الأمريكي .. 🇺🇸🛢")
-        return ("Negative for US Oil prices .. 🇺🇸🛢", "سلبي لأسعار النفط الأمريكي .. 🇺🇸🛢")
+        return (
+            ("Positive for US Oil prices .. 🇺🇸🛢", "إيجابي لأسعار النفط الأمريكي .. 🇺🇸🛢")
+            if diff < 0
+            else ("Negative for US Oil prices .. 🇺🇸🛢", "سلبي لأسعار النفط الأمريكي .. 🇺🇸🛢")
+        )
 
     if abs(diff) < 1e-9:
         return ("As expected for the US Dollar", "كما هو متوقع للدولار الأمريكي")
 
     is_inverse = any(k in title for k in INVERSE_KEYWORDS)
     usd_positive = (diff < 0) if is_inverse else (diff > 0)
-    if usd_positive:
-        return ("Positive USD / Negative Gold", "إيجابي للدولار / سلبي للذهب")
-    return ("Negative USD / Positive Gold", "سلبي للدولار / إيجابي للذهب")
+    return (
+        ("Positive USD / Negative Gold", "إيجابي للدولار / سلبي للذهب")
+        if usd_positive
+        else ("Negative USD / Positive Gold", "سلبي للدولار / إيجابي للذهب")
+    )
 
 
 def send_message(chat_id: str, text: str) -> None:
@@ -244,7 +208,7 @@ def send_message(chat_id: str, text: str) -> None:
     resp.raise_for_status()
 
 
-def format_alert(title: str = "Important US Dollar news", minutes: int = 5) -> str:
+def format_alert(title: str, minutes: int = 5) -> str:
     return (
         f"🟥 Alert :\n\n"
         f"💠 USA - 🇺🇸\n"
@@ -253,7 +217,7 @@ def format_alert(title: str = "Important US Dollar news", minutes: int = 5) -> s
     )
 
 
-def format_alert_ar(title: str = "أخبار دولار المهم", minutes: int = 5) -> str:
+def format_alert_ar(title: str, minutes: int = 5) -> str:
     return (
         f"🟥 تنبيه الآن :\n\n"
         f"💠 أمريكا - 🇺🇸\n"
@@ -262,26 +226,10 @@ def format_alert_ar(title: str = "أخبار دولار المهم", minutes: in
     )
 
 
-def detect_flag(item: dict) -> str:
-    if item.get("flag"):
-        return str(item["flag"])
-    code = str(item.get("currency") or item.get("country") or "USD").upper().strip()
-    return FLAGS.get(code, "🇺🇸")
-
-
 def is_usd_news(item: dict) -> bool:
     raw = f"{item.get('currency', '')} {item.get('country', '')}".upper()
     tokens = {t.strip() for t in raw.replace("-", " ").replace("/", " ").split() if t.strip()}
     return bool(tokens & USD_ALIASES)
-
-
-def is_high_impact(item: dict) -> bool:
-    if not ONLY_HIGH_IMPACT:
-        return True
-    impact = str(item.get("impact") or item.get("importance") or item.get("severity") or "").upper().strip()
-    if not impact:
-        return True
-    return impact in HIGH_IMPACTS or "HIGH" in impact or "RED" in impact
 
 
 def matches_topics(item: dict) -> bool:
@@ -291,16 +239,14 @@ def matches_topics(item: dict) -> bool:
 
 def format_news(item: dict, evaluation: tuple[str, str]) -> str:
     country = item.get("country") or item.get("currency") or "USA"
-    flag = detect_flag(item)
     title = item.get("title") or item.get("event") or "Economic Release"
     previous = clean_display_value(item.get("previous"), "N/A")
     forecast = clean_display_value(item.get("forecast"), "N/A")
     actual = clean_display_value(item.get("actual"), "N/A")
     result_en, _ = evaluation
-
     return (
         f"🟥 Just released :\n\n"
-        f"💠 {country} - {flag}\n"
+        f"💠 {country} - 🇺🇸\n"
         f"🔵 {title}\n\n"
         f"▪️ Previous : {previous}\n"
         f"▪️ Forecast : {forecast}\n"
@@ -312,16 +258,14 @@ def format_news(item: dict, evaluation: tuple[str, str]) -> str:
 
 def format_news_ar(item: dict, evaluation: tuple[str, str]) -> str:
     country = item.get("country") or item.get("currency") or "أمريكا"
-    flag = detect_flag(item)
     title = translate_title_ar(item)
     previous = clean_display_value(item.get("previous"), "غير متوفر")
     forecast = clean_display_value(item.get("forecast"), "غير متوفر")
     actual = clean_display_value(item.get("actual"), "غير متوفر")
     _, result_ar = evaluation
-
     return (
         f"🟥 صدر الآن :\n\n"
-        f"💠 {country} - {flag}\n"
+        f"💠 {country} - 🇺🇸\n"
         f"🔵 {title}\n\n"
         f"▪️ السابق : {previous}\n"
         f"▪️ التقدير : {forecast}\n"
@@ -341,44 +285,20 @@ def extract_items(data) -> list[dict]:
     return []
 
 
-def has_active_release_window(cached_items: list[dict], sent_set: set[str], now: datetime) -> bool:
-    for item in cached_items:
-        if not (isinstance(item, dict) and is_usd_news(item) and is_high_impact(item) and matches_topics(item)):
-            continue
-        if f"rel:{event_key(item)}" in sent_set:
-            continue
-        dt = parse_event_time(item)
-        if dt is None:
-            continue
-        mins_since = (now - dt).total_seconds() / 60.0
-        if -0.5 <= mins_since <= 25.0:
-            return True
-    return False
-
-
-def fetch_news(sent_set: set[str], now: datetime) -> list[dict]:
+def fetch_news(now: datetime) -> list[dict]:
     if not NEWS_API_URL:
-        print("NEWS_API_URL is empty.")
         return []
-
     cache = load_json(CACHE_FILE, {})
     cached_items = cache.get("items", []) if isinstance(cache, dict) else []
     fetched_at_str = cache.get("fetched_at") if isinstance(cache, dict) else None
 
-    cache_fresh = False
     if fetched_at_str and cached_items:
         try:
-            fetched_at = datetime.fromisoformat(fetched_at_str)
-            age_mins = (now - fetched_at).total_seconds() / 60.0
+            age_mins = (now - datetime.fromisoformat(fetched_at_str)).total_seconds() / 60.0
             if age_mins < CACHE_TTL_MINUTES:
-                cache_fresh = True
+                return cached_items
         except ValueError:
             pass
-
-    need_live = (not cache_fresh) or has_active_release_window(cached_items, sent_set, now)
-    if not need_live and cached_items:
-        print(f"Using cached items ({len(cached_items)} items).")
-        return cached_items
 
     headers = {
         "User-Agent": "Mozilla/5.0 (compatible; ASDForexNewsBot/1.0)",
@@ -388,17 +308,15 @@ def fetch_news(sent_set: set[str], now: datetime) -> list[dict]:
         resp = requests.get(NEWS_API_URL, headers=headers, timeout=20)
         print(f"API HTTP status: {resp.status_code}")
         if resp.status_code == 429:
-            print("Rate limited (429), using cached items.")
             return cached_items
         resp.raise_for_status()
         items = extract_items(resp.json())
-        print(f"Fetched {len(items)} items from API.")
         if items:
             save_json(CACHE_FILE, {"fetched_at": now.isoformat(), "items": items})
             return items
         return cached_items
     except Exception as exc:
-        print(f"Fetch warning: {exc}; falling back to cache.")
+        print(f"Fetch warning: {exc}")
         return cached_items
 
 
@@ -408,33 +326,20 @@ def main() -> None:
     now = datetime.now(timezone.utc)
     print(f"Run UTC: {now.isoformat()}")
 
-    items = fetch_news(sent_set, now)
+    items = fetch_news(now)
     if not items:
         print("No items available.")
         return
 
     changed = False
-    usd_items = [i for i in items if isinstance(i, dict) and is_usd_news(i)]
-    print(f"USD items count: {len(usd_items)}")
+    matched = [i for i in items if isinstance(i, dict) and is_usd_news(i) and matches_topics(i)]
+    print(f"Matched USD topic items: {len(matched)}")
 
-    for item in usd_items:
+    for item in matched:
         title_en = str(item.get("title") or item.get("event") or "Important US Dollar news")
-        impact = item.get("impact") or item.get("importance") or ""
-        dt = parse_event_time(item)
-        actual_raw = item.get("actual")
-        forecast_raw = item.get("forecast")
-        prev_raw = item.get("previous")
-        print(f"- USD Event: '{title_en}' | impact={impact} | time={dt} | prev={prev_raw} | fcst={forecast_raw} | act={actual_raw}")
-
-        if not is_high_impact(item):
-            print("  -> skipped: not high impact")
-            continue
-        if not matches_topics(item):
-            print("  -> skipped: topic not in ALLOWED_KEYWORDS")
-            continue
-
-        key = event_key(item)
         title_ar = translate_title_ar(item)
+        dt = parse_event_time(item)
+        key = event_key(item)
 
         pre_key = f"pre:{key}"
         if dt is not None and pre_key not in sent_set:
@@ -445,20 +350,17 @@ def main() -> None:
                 sent_set.add(pre_key)
                 state["sent"].append(pre_key)
                 changed = True
-                print("  -> SENT pre-alert")
+                print(f"SENT pre-alert: {title_en}")
 
         rel_key = f"rel:{key}"
         if rel_key not in sent_set and has_actual_release(item):
             evaluation = evaluate_item(item)
-            if evaluation is not None:
-                send_message(CHAT_ID, format_news(item, evaluation))
-                send_message(AR_CHAT_ID, format_news_ar(item, evaluation))
-                sent_set.add(rel_key)
-                state["sent"].append(rel_key)
-                changed = True
-                print("  -> SENT release")
-            else:
-                print("  -> skipped release: missing forecast/previous benchmark")
+            send_message(CHAT_ID, format_news(item, evaluation))
+            send_message(AR_CHAT_ID, format_news_ar(item, evaluation))
+            sent_set.add(rel_key)
+            state["sent"].append(rel_key)
+            changed = True
+            print(f"SENT release: {title_en}")
 
     if changed:
         save_state(state)
